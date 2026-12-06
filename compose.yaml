@@ -1,79 +1,76 @@
-name: proxmox-quota-monitor
+name: proxmox-webui
 
 services:
   postgres:
-    image: postgres:18.7
+    image: postgres:18-alpine
     environment:
-      POSTGRES_DB: quota
-      POSTGRES_USER: quota
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_USER: portal
+      POSTGRES_DB: portal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
-      - quota-data:/var/lib/postgresql
+      - portal_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "quota", "-d", "quota"]
+      test: ["CMD-SHELL", "pg_isready -U portal -d portal"]
       interval: 3s
       timeout: 3s
-      retries: 20
-
-  quota-api:
-    build: ./backend
+      retries: 15
+    restart: unless-stopped
+  auth:
+    build: ./auth
     environment:
-      DATABASE_URL: postgres://quota:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/quota?sslmode=disable
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
-      UNIQUE_OIDC_ISSUER: ${UNIQUE_OIDC_ISSUER:-}
-      PROXMOX_URL: ${PROXMOX_URL:-}
-      PROXMOX_TOKEN: ${PROXMOX_TOKEN:-}
-      PROXMOX_CA_FILE: ${PROXMOX_CA_FILE:-}
-      PROXMOX_POOL_PROVISION_TOKEN: ${PROXMOX_POOL_PROVISION_TOKEN:-}
-      PROXMOX_POOL_PROVISION_REALM: ${PROXMOX_POOL_PROVISION_REALM:-}
-      PROXMOX_POOL_PROVISION_PARENT: ${PROXMOX_POOL_PROVISION_PARENT:-personal}
-      PROXMOX_POOL_PROVISION_ROLES: ${PROXMOX_POOL_PROVISION_ROLES:-}
-      PROXMOX_POOL_PROVISION_LIMITS: ${PROXMOX_POOL_PROVISION_LIMITS:-}
-      PROXMOX_POOL_PROVISION_EXCLUDE: ${PROXMOX_POOL_PROVISION_EXCLUDE:-}
-      COLLECT_INTERVAL: ${COLLECT_INTERVAL:-15m}
-      COLLECT_TIMEOUT: ${COLLECT_TIMEOUT:-5m}
-      COLLECT_PARALLELISM: ${COLLECT_PARALLELISM:-8}
-      STALE_AFTER: ${STALE_AFTER:-45m}
-      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
-      DISCORD_ENABLED: ${DISCORD_ENABLED:-}
-      DISCORD_REMINDER_HOURS: ${DISCORD_REMINDER_HOURS:-}
+      AUTH_HOST: 0.0.0.0
+      AUTH_DATABASE_URL: postgresql://portal:${POSTGRES_PASSWORD}@postgres:5432/portal
+      WEB_PUBLIC_ORIGIN: ${WEB_PUBLIC_ORIGIN:-http://localhost:3000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY}
+      UNIQUE_OIDC_ISSUER: ${UNIQUE_OIDC_ISSUER:?Set UNIQUE_OIDC_ISSUER}
+      UNIQUE_OIDC_CLIENT_ID: ${UNIQUE_OIDC_CLIENT_ID:?Set UNIQUE_OIDC_CLIENT_ID}
+      UNIQUE_OIDC_CLIENT_SECRET: ${UNIQUE_OIDC_CLIENT_SECRET:?Set UNIQUE_OIDC_CLIENT_SECRET}
+      UNIQUE_OIDC_ADMIN_ROLE: ${UNIQUE_OIDC_ADMIN_ROLE:?Set UNIQUE_OIDC_ADMIN_ROLE}
+      UNIQUE_OIDC_USER_ROLE: ${UNIQUE_OIDC_USER_ROLE:?Set UNIQUE_OIDC_USER_ROLE}
+      UNIQUE_OIDC_DISCOVERY_URL: ${UNIQUE_OIDC_DISCOVERY_URL:-}
+      UNIQUE_OIDC_USERINFO_URL: ${UNIQUE_OIDC_USERINFO_URL:-}
+      UNIQUE_OIDC_TOKEN_AUTH: ${UNIQUE_OIDC_TOKEN_AUTH:-client_secret_basic}
+      UNIQUE_OIDC_EXTRA_SCOPES: ${UNIQUE_OIDC_EXTRA_SCOPES:-}
+      AUTH_SESSION_SECONDS: ${AUTH_SESSION_SECONDS:-28800}
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
-      interval: 4s
-      timeout: 3s
-      retries: 20
-
-  web:
-    build: ./web
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    restart: unless-stopped
+  portal:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
-      AUTH_DATABASE_URL: postgres://quota:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/quota?sslmode=disable
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
-      INTERNAL_API_URL: http://quota-api:8080
+      LISTEN_ADDR: 0.0.0.0:3000
+      WEB_DIR: /app/web
       WEB_PUBLIC_ORIGIN: ${WEB_PUBLIC_ORIGIN:-http://localhost:3000}
-      UNIQUE_OIDC_ISSUER: ${UNIQUE_OIDC_ISSUER:-}
-      UNIQUE_OIDC_DISCOVERY_URL: ${UNIQUE_OIDC_DISCOVERY_URL:-}
-      UNIQUE_OIDC_CLIENT_ID: ${UNIQUE_OIDC_CLIENT_ID:-}
-      UNIQUE_OIDC_CLIENT_SECRET: ${UNIQUE_OIDC_CLIENT_SECRET:-}
-      UNIQUE_OIDC_TOKEN_AUTH: ${UNIQUE_OIDC_TOKEN_AUTH:-}
-      UNIQUE_OIDC_ROLE_SOURCE: ${UNIQUE_OIDC_ROLE_SOURCE:-}
-      UNIQUE_OIDC_ROLE_POINTER: ${UNIQUE_OIDC_ROLE_POINTER:-}
-      UNIQUE_OIDC_REQUIRED_ROLE: ${UNIQUE_OIDC_REQUIRED_ROLE:-}
-      UNIQUE_OIDC_EXTRA_SCOPES: ${UNIQUE_OIDC_EXTRA_SCOPES:-}
-      UNIQUE_OIDC_USERINFO_URL: ${UNIQUE_OIDC_USERINFO_URL:-}
-    depends_on:
-      quota-api:
-        condition: service_healthy
+      AUTH_INTERNAL_URL: http://auth:3001
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY}
+      UNIQUE_OIDC_ISSUER: ${UNIQUE_OIDC_ISSUER:?Set UNIQUE_OIDC_ISSUER}
+      DATABASE_URL: postgresql://portal:${POSTGRES_PASSWORD}@postgres:5432/portal
+      PROXMOX_URL: ${PROXMOX_URL:?Set PROXMOX_URL}
+      PROXMOX_TOKEN: ${PROXMOX_TOKEN:?Set PROXMOX_TOKEN}
+      PROXMOX_POOL: ${PROXMOX_POOL:?Set PROXMOX_POOL}
+      CONSOLE_RECHECK_SECONDS: ${CONSOLE_RECHECK_SECONDS:-2}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_started
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 4s
-      timeout: 3s
-      retries: 20
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    restart: unless-stopped
 
 volumes:
-  quota-data:
+  portal_data:

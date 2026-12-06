@@ -2,10 +2,13 @@
 .env.*
 !.env.example
 node_modules/
-.output/
-.nitro/
-.tanstack/
 dist/
+backend/portal
+web/test-results/
+playwright-report/
+.output/
+.tanstack/
+.nitro/
 *.dump
 backend/quota
 deploy/kubernetes/secrets/

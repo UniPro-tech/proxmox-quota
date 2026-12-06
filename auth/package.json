@@ -1,0 +1,12 @@
+{
+  "name": "proxmox-webui-auth",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.17"},
+  "scripts": {"start": "node server.mjs", "test": "node --test"},
+  "dependencies": {
+    "better-auth": "1.7.29",
+    "jose": "6.3.0",
+    "pg": "8.23.1"
+  }
+}
