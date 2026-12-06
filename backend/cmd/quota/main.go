@@ -53,6 +53,12 @@ func run() error {
 	if cfg.Webhook != nil {
 		repo.WebhookKey = cfg.Webhook.Key
 	}
+	settingsCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	err = repo.ApplyDiscordSettings(settingsCtx, cfg.DiscordEnabled, cfg.DiscordReminderHours)
+	cancel()
+	if err != nil {
+		return err
+	}
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           (&api.Server{Store: repo, Key: []byte(cfg.InternalKey), Issuer: cfg.OIDCIssuer}).Handler(),

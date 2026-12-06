@@ -17,7 +17,7 @@ Web は React 19.3、TypeScript 5.9、Vite 8.4、TanStack Start 1.170、Better A
 1. `cp .env.example .env` を実行し、`POSTGRES_PASSWORD`、`BETTER_AUTH_SECRET`、`INTERNAL_API_KEY` に個別の値を設定します。各値は `openssl rand -hex 32` で生成できます。Compose は DB パスワードを接続 URL に埋め込むため、16 進文字列を使います。
 2. `docker compose up --build --wait` を実行します。
 3. [http://localhost:3000](http://localhost:3000) を開きます。Web のみループバックに公開されます。OIDC 設定が空の場合はログイン画面に未設定と表示されます。
-4. 下記の接続設定を追加後に `docker compose up -d` で反映します。正常収集後、「個人 Pool を登録」で既存 Pool、所有者の `user@realm` と上限を入力します。Discord を使う場合は通知設定で配信を有効にします。
+4. 下記の接続設定を追加後に `docker compose up -d` で反映します。正常収集後、「個人 Pool を登録」で既存 Pool、所有者の `user@realm` と上限を入力します。Discord を使う場合は `.env` に Webhook URL と `DISCORD_ENABLED=true` を設定します。
 
 `docker compose logs -f quota-api web` で起動・収集状況を確認できます。Proxmox の CA を追加する場合はローカルの Compose オーバーライドで `quota-api` に PEM を読み取り専用でマウントし、`PROXMOX_CA_FILE` にコンテナ内のパスを設定します。ポートを変更する場合は `WEB_PORT` と `WEB_PUBLIC_ORIGIN` を合わせます。
 
@@ -66,7 +66,7 @@ VM を操作するユーザーの ACL は運用側で設定します。作成先
 
 作成用トークンとその所有者に、親 Pool の `/pool/personal` などのパスで `Pool.Allocate` と `Permissions.Modify` が伝播するロールを付けます。参照用トークンには通常の監査権限が必要です。本人が本家 UI で Pool を選択するには `Pool.Audit` も必要です。本人のロールには、許可したい VM 操作と Pool の参照に応じて `PVEVMAdmin,PVEPoolUser` などを指定できます。ストレージやネットワークの ACL は利用する対象に付けます。 [Proxmox の権限管理](https://pve.proxmox.com/pve-docs/chapter-pveum.html#pveum_permission_management)
 
-構成を保存し、Compose では `docker compose up -d --wait quota-api` で反映します。管理画面の個人 Pool タブに自動登録の最終試行、未完了件数、直近のエラーが表示されます。新しい Pool は次の収集で割当量が表示されます。
+構成を保存し、Compose では `docker compose up -d --wait quota-api` で反映します。管理画面の「個人 Pool」の「自動登録」で、最終試行、未完了件数、直近のエラーを確認できます。新しい Pool は次の収集で割当量が表示されます。
 
 作成予定と Pool の識別用コメントを PostgreSQL に記録します。同じ DB を使う Pod は収集のロックを使って順に処理し、ACL 付与や監視登録が失敗した場合は次の正常収集で同じ Pool から再開します。別のコメントを持つ同名 Pool がある場合はエラーを表示します。作成済みの監視登録を解除した所有者は、自動登録済みとして記録されます。
 
@@ -98,18 +98,20 @@ Better Auth が Authorization Code、PKCE、state、nonce、Discovery の JWKS �
 
 ### Discord
 
-`DISCORD_WEBHOOK_URL` に共通チャンネルの Webhook URL を設定します。URL は環境変数または Secret で配布し、管理画面で通知の有効化と継続通知の間隔を変更できます。初期設定は無効、間隔は 72 時間です。通知の本文に所有者の Proxmox ユーザー名（`user@realm`）、Pool、集計時刻を記載します。初回と継続通知には超過項目の割当量と上限も載せます。`allowed_mentions` の `parse` は空配列にして、メンションを抑止します。Webhook の変更後は Go Pod またはコンテナを再起動します。 [Discord Execute Webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook) · [Allowed Mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
+`DISCORD_WEBHOOK_URL` に共通チャンネルの Webhook URL を設定します。`DISCORD_ENABLED` で配信の有効化、`DISCORD_REMINDER_HOURS` で継続通知の間隔を指定します。どちらも空欄なら DB に保存済みの値を使います。新規 DB の初期設定は無効、間隔は 72 時間です。Compose では `docker compose up -d --wait quota-api` で設定を反映します。Kubernetes では Go 用 Secret を更新して Go Pod を再起動します。
+
+通知の本文に所有者の Proxmox ユーザー名（`user@realm`）、Pool、集計時刻を記載します。初回と継続通知には超過項目の割当量と上限も載せます。`allowed_mentions` の `parse` は空配列にして、メンションを抑止します。 [Discord Execute Webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook) · [Allowed Mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
 
 ## 集計と通知の運用
 
-- 管理画面の「表示を更新」を押すと、定期収集の時刻を待たずに Proxmox の VM と Pool を再収集します。結果が保存されると VM 一覧と Pool の割当量が更新されます。複数の操作が重なる場合は同じ再収集の結果を待ちます。
+- 管理画面の「表示を更新」を押すと、定期収集の時刻を待たずに Proxmox の VM と Pool を再収集します。結果が保存されると個人 Pool の割当量が更新されます。複数の操作が重なる場合は同じ再収集の結果を待ちます。
 - クラスタ全体の `/cluster/resources?type=vm` から VMID、ノード、所属 Pool を取得します。QEMU の `/nodes/{node}/qemu/{vmid}/config?current=1` から適用済みの設定を取得します。CPU は割当上限の `cores × sockets` を vCPU で計上します。ホットプラグで現時点に接続された `vcpus` による減算は行いません。メモリは `memory` プロパティの `current` を MiB で計上します。省略時は Proxmox の既定値である 1 コア、1 ソケット、512 MiB を適用します。 [Proxmox VE 9.3.1 の API 定義と qm.conf マニュアル](https://download.proxmox.com/debian/pve/dists/trixie/pve-no-subscription/binary-amd64/pve-docs_9.3.1_all.deb)
-- 停止中の VM とテンプレートも数えます。LXC は除外します。Pool 移動後は現在の所属で集計します。上限を一項目でも厳密に超えれば超過です。共有 Pool と未登録 Pool の VM は VM 一覧から確認でき、個人 Pool の集計には加わりません。
+- 登録済みの個人 Pool に所属する QEMU VM を集計します。停止中の VM とテンプレートも数えます。Pool 移動後は現在の所属で集計します。上限を一項目でも厳密に超えれば超過です。
 - 収集開始と終了のクラスタ状態、Pool、VM の所属・配置を照合します。VMID は同じクラスタで一意に扱い、異なるノード・所属の報告が競合する場合は収集をやり直します。前回保存した VM が一覧から消えたときは、参照権限と 2 回続けて安定した収集で欠落を確認してから除外します。途中で失敗すると確認をやり直します。
 - クォーラム不足、オフラインノード、部分取得失敗、収集中の構成変化があれば、クラスタ全体で直前の確定値を保持し、通知を保留します。最後に成功した時刻と最後に試した時刻は別に表示します。正常時は QEMU VM につき 1 回の設定取得と少数のクラスタ API 呼び出しで 1 周します。約 500 台での実測をもとに周期・並列数と 1 時間以内の反映を確認してください。
 - 超過開始時に初回予定を保存します。成功後に継続通知を予定します。上限内への復帰を確認したときは、未送信・再試行中の超過通知を取り消し、解消通知を 1 件保存します。次に超過したときは新しい初回通知を作成します。
 - 未送信と判断できる接続失敗と HTTP 429 は、通知ごとに 1 分から最長 1 時間までの指数バックオフで再試行します。Discord 指定の待ち時間が長い場合はそちらを優先します。401/403/404 で拒否された Webhook については URL の変更まで配信を保留します。 [Discord のレート制限](https://docs.discord.com/developers/topics/rate-limits)
-- `wait=true` と応答のメッセージ ID で送信を確認します。接続後のタイムアウト、サーバーエラー、送信中の障害などで到達が確定できない試行は「送信結果不明」と記録します。同じ試行の再送は抑え、超過が続けば通常の間隔で次回通知を行います。履歴の再試行予定は試行当時の値で、超過中の現在の予定は Pool 一覧に表示します。
+- `wait=true` と応答のメッセージ ID で送信を確認します。接続後のタイムアウト、サーバーエラー、送信中の障害などで到達が確定できない試行は「送信結果不明」と記録します。同じ試行の再送は抑え、超過が続けば通常の間隔で次回通知を行います。履歴の「詳細」には試行時の再試行予定が表示されます。超過中の現在の予定は Pool 一覧の状態欄から確認できます。
 
 ### 複数 Pod と再起動
 

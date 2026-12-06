@@ -110,6 +110,8 @@ for (const roleSource of ["id_token", "userinfo"]) {
         COLLECT_TIMEOUT: "3s",
         STALE_AFTER: "20m",
         DISCORD_WEBHOOK_URL: fake.origin + "/api/webhooks/999/fixture",
+        DISCORD_ENABLED: "true",
+        DISCORD_REMINDER_HOURS: "72",
       });
       t.after(api.close);
       const web = start(t, process.execPath, [".output/server/index.mjs"], {
@@ -158,7 +160,11 @@ for (const roleSource of ["id_token", "userinfo"]) {
 
         const browser = await chromium.launch();
         t.after(() => browser.close());
-        const page = await browser.newPage();
+        const page = await browser.newPage({
+          viewport: useUniQUEDefaults
+            ? { width: 390, height: 844 }
+            : { width: 1280, height: 800 },
+        });
         page.setDefaultTimeout(12000);
         await page.clock.install();
         const pageErrors: string[] = [];
@@ -294,6 +300,11 @@ for (const roleSource of ["id_token", "userinfo"]) {
         await page.getByRole("heading", { name: "個人 Pool を登録" }).waitFor();
         await page.getByRole("button", { name: "キャンセル" }).click();
         await page.getByText("超過", { exact: true }).waitFor();
+        await page.getByRole("columnheader", { name: "メモリ (MiB)" }).waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          page.viewportSize()?.width,
+        );
         const audit = await db.query(
           "SELECT caller,oidc_subject,session_id FROM quota_admin_audit WHERE action='register_pool'",
         );
@@ -305,10 +316,14 @@ for (const roleSource of ["id_token", "userinfo"]) {
           },
         ]);
 
-        await page.getByRole("button", { name: "VM 一覧" }).click();
-        await page.getByText("fixture-stopped").waitFor();
-        await page.getByText("fixture-template").waitFor();
-        assert.equal(await page.getByText("103", { exact: true }).count(), 0);
+        assert.equal(
+          await page.getByRole("button", { name: "VM 一覧", exact: true }).count(),
+          0,
+        );
+        assert.equal(
+          (await page.request.get(publicOrigin + "/api/admin/vms")).status(),
+          404,
+        );
 
         fake.state.vmMemory = 1536;
         const refresh = page.getByRole("button", { name: "表示を更新" });
@@ -316,14 +331,6 @@ for (const roleSource of ["id_token", "userinfo"]) {
         await page
           .getByText("Proxmox の VM と Pool を更新しました。", { exact: true })
           .waitFor();
-        await page
-          .getByRole("row")
-          .filter({ hasText: "fixture-stopped" })
-          .getByText("1,536", { exact: true })
-          .waitFor();
-        await page
-          .getByRole("button", { name: "個人 Pool", exact: true })
-          .click();
         await page.getByText("3,584", { exact: true }).waitFor();
         const refreshAudit = await db.query(
           "SELECT oidc_subject,session_id FROM quota_admin_audit WHERE action='request_collection'",
@@ -345,12 +352,7 @@ for (const roleSource of ["id_token", "userinfo"]) {
           .getByText("Proxmox の VM と Pool を更新しました。", { exact: true })
           .waitFor();
 
-        await page.getByRole("button", { name: "通知設定" }).click();
-        await page
-          .getByRole("checkbox", { name: "Discord 通知を有効にする" })
-          .check();
-        await page.getByRole("button", { name: "保存", exact: true }).click();
-        await page.getByText("通知設定を保存しました。").waitFor();
+        assert.equal(await page.getByRole("button", { name: "通知設定", exact: true }).count(), 0);
         await waitFor(
           async () =>
             fake.state.messages.length === 1 &&
@@ -372,7 +374,16 @@ for (const roleSource of ["id_token", "userinfo"]) {
           /割当 6 \/ 上限 5/,
         );
         await page.getByRole("button", { name: "送信履歴" }).click();
-        await page.getByText("送信成功", { exact: true }).waitFor();
+        const initial = page.getByRole("row").filter({ hasText: "初回通知" });
+        await initial.getByText("送信成功", { exact: true }).waitFor();
+        const sentCPU = initial.getByText("CPU 6 / 5 vCPU", { exact: true });
+        assert.equal(await sentCPU.isVisible(), false);
+        await initial.getByText("詳細", { exact: true }).click();
+        await sentCPU.waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          page.viewportSize()?.width,
+        );
 
         fake.state.vmCores = 1;
         fake.state.vmMemory = 1024;

@@ -6,13 +6,11 @@ import type {
   DashboardData,
 } from "../lib/types";
 import { PoolView } from "./PoolView";
-import { DeliveryHistory, NotificationSettings, VMInventory } from "./Views";
+import { DeliveryHistory } from "./Views";
 
 const views = [
   { id: "pools", label: "個人 Pool" },
-  { id: "vms", label: "VM 一覧" },
   { id: "notifications", label: "送信履歴" },
-  { id: "settings", label: "通知設定" },
 ] as const;
 type View = (typeof views)[number]["id"];
 
@@ -36,7 +34,7 @@ function CollectionStatus({ collection }: { collection: Collection }) {
         </span>
         {stale && <span className="badge amber">古い情報</span>}
       </div>
-      <dl>
+      <dl className="metadata">
         <div>
           <dt>最終成功</dt>
           <dd>{stamp(lastSuccess)}</dd>
@@ -72,8 +70,6 @@ export function Monitor({
     "dashboard",
     revision + dashboardTick,
   );
-  const current = views.find((item) => item.id === view);
-
   useEffect(() => {
     const timer = window.setInterval(
       () => setDashboardTick((value) => value + 1),
@@ -176,20 +172,12 @@ export function Monitor({
   }
 
   return (
-    <div className="app">
+    <>
       <header className="app-header">
         <div className="header-content">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              PQ
-            </span>{" "}
-            Proxmox Quota
-          </div>
+          <h1>Proxmox Quota</h1>
           <div className="profile">
-            <div>
-              <strong>{actor.name}</strong>
-              <small>期限 {stamp(actor.expiresAt)}</small>
-            </div>
+            <span>{actor.name}</span>
             <button type="button" onClick={signOut}>
               ログアウト
             </button>
@@ -202,11 +190,8 @@ export function Monitor({
             ログアウトできませんでした。通信状態を確認してください。
           </p>
         )}
-        <div className="workspace-title">
-          <div>
-            <div className="context">Proxmox VE</div>
-            <h1>リソース監視</h1>
-          </div>
+        <div className="collection-bar">
+          {data && <CollectionStatus collection={data.collection} />}
           <button
             type="button"
             onClick={collect}
@@ -215,7 +200,6 @@ export function Monitor({
             {collectionRequest !== null ? "Proxmox から取得中…" : "表示を更新"}
           </button>
         </div>
-        {data && <CollectionStatus collection={data.collection} />}
         {collectionNotice && (
           <p
             className={`notice ${collectionNotice.tone}`}
@@ -235,6 +219,7 @@ export function Monitor({
             <button
               type="button"
               key={item.id}
+              id={`view-${item.id}`}
               aria-current={view === item.id ? "page" : undefined}
               onClick={() => setView(item.id)}
             >
@@ -242,20 +227,15 @@ export function Monitor({
             </button>
           ))}
         </nav>
-        <section aria-labelledby="section-title">
-          <h2 className="sr-only" id="section-title">
-            {current?.label}
-          </h2>
+        <section aria-labelledby={`view-${view}`}>
           {view === "pools" && data && (
             <PoolView dashboard={data} refresh={refresh} />
           )}
-          {view === "vms" && <VMInventory revision={revision} />}
-          {view === "notifications" && <DeliveryHistory revision={revision} />}
-          {view === "settings" && data && (
-            <NotificationSettings settings={data.settings} refresh={refresh} />
+          {view === "notifications" && (
+            <DeliveryHistory revision={revision} settings={data?.settings} />
           )}
         </section>
       </main>
-    </div>
+    </>
   );
 }

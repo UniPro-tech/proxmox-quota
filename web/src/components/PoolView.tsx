@@ -13,39 +13,6 @@ const deliveryLabels: Record<string, string> = {
   failed: "送信失敗",
 };
 
-function Quota({
-  usage,
-  limit,
-  unit,
-}: {
-  usage: number | undefined;
-  limit: number;
-  unit: string;
-}) {
-  const over = usage !== undefined && usage > limit;
-  const percent =
-    usage === undefined
-      ? 0
-      : limit === 0
-        ? usage > 0
-          ? 100
-          : 0
-        : Math.min(100, (usage / limit) * 100);
-  return (
-    <div className={`quota ${over ? "quota-over" : ""}`}>
-      <div>
-        <strong>{usage === undefined ? "—" : number.format(usage)}</strong>{" "}
-        <span>
-          / {number.format(limit)} {unit}
-        </span>
-      </div>
-      <div className="meter" aria-hidden="true">
-        <span style={{ width: `${percent}%` }} />
-      </div>
-    </div>
-  );
-}
-
 export function PoolView({
   dashboard,
   refresh,
@@ -61,9 +28,6 @@ export function PoolView({
   const nextEditorId = useRef(0);
   const [saved, setSaved] = useState("");
   const reliable = collection.status === "ok" && !collection.stale;
-  const active = pools.filter(
-    (p) => p.present && p.usage && p.exceeded.length > 0,
-  ).length;
 
   function openEditor(pool?: Pool) {
     setSaved("");
@@ -72,17 +36,16 @@ export function PoolView({
 
   return (
     <>
-      <div className="stats">
-        <div className="stat">
-          <span>登録済みの個人 Pool</span>
-          <strong>{number.format(pools.length)}</strong>
-        </div>
-        <div className="stat">
-          <span>{reliable ? "上限超過" : "上限超過（最終判定）"}</span>
-          <strong className={active ? "danger-text" : ""}>
-            {number.format(active)}
-          </strong>
-        </div>
+      <div className="section-actions">
+        {pools.length > 0 && <p className="table-note">割当量 / 上限</p>}
+        <button
+          className="primary"
+          type="button"
+          disabled={!reliable || !availablePools.length}
+          onClick={() => openEditor()}
+        >
+          個人 Pool を登録
+        </button>
       </div>
       {editor && (
         <PoolEditor
@@ -103,21 +66,20 @@ export function PoolView({
         </p>
       )}
       {provisioning && (
-        <section
-          className="panel editor"
-          aria-labelledby="pool-provisioning-title"
-        >
-          <div className="panel-heading">
-            <h2 id="pool-provisioning-title">個人 Pool の自動登録</h2>
-          </div>
-          <dl className="integration-status">
+        <details className="provisioning">
+          <summary>
+            自動登録
+            {provisioning.pending > 0 && (
+              <span>未完了 {number.format(provisioning.pending)} 件</span>
+            )}
+            {(provisioning.error || Boolean(provisioning.failures?.length)) && (
+              <span className="badge red">エラー</span>
+            )}
+          </summary>
+          <dl className="metadata">
             <div>
               <dt>最終試行</dt>
               <dd>{stamp(provisioning.lastAttempt)}</dd>
-            </div>
-            <div>
-              <dt>未完了</dt>
-              <dd>{number.format(provisioning.pending)} 件</dd>
             </div>
           </dl>
           {provisioning.error && (
@@ -126,7 +88,7 @@ export function PoolView({
             </p>
           )}
           {provisioning.failures?.length ? (
-            <ul>
+            <ul className="detail-list">
               {provisioning.failures.map((failure) => (
                 <li key={failure.poolId}>
                   <strong>{failure.proxmoxUser}</strong>（{failure.poolId}）
@@ -135,126 +97,90 @@ export function PoolView({
               ))}
             </ul>
           ) : null}
-        </section>
+        </details>
       )}
-      <div className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>個人 Pool</h2>
-            <p>数値は割当量 / 上限です。</p>
-          </div>
-          <button
-            className="primary"
-            type="button"
-            disabled={!reliable || !availablePools.length}
-            onClick={() => openEditor()}
-          >
-            個人 Pool を登録
-          </button>
-        </div>
-        {pools.length === 0 && (
-          <p className="empty">
-            {reliable && availablePools.length
-              ? "監視する Pool と所有者を登録してください。"
-              : "Proxmox の正常収集後、取得できた Pool を登録できます。"}
-          </p>
-        )}
-        {pools.length > 0 && (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Pool / 所有者</th>
-                  <th scope="col">状態</th>
-                  {limits.map((metric) => (
-                    <th key={metric.key} scope="col">
-                      {metric.label}
-                    </th>
-                  ))}
-                  <th scope="col">通知予定</th>
-                  <th scope="col">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pools.map((p) => (
-                  <tr key={p.id}>
-                    <th scope="row">
-                      <strong>{p.id}</strong>
-                      <span className="secondary">{p.proxmoxUser}</span>
-                    </th>
-                    <td>
-                      {!p.present ? (
-                        <span className="badge amber">
-                          {p.collectedAt
-                            ? "Pool を確認できません"
-                            : "初回収集待ち"}
-                        </span>
-                      ) : p.usage === null ? (
-                        <span className="badge amber">計測待ち</span>
-                      ) : (
-                        <span
-                          className={`badge ${p.exceeded.length ? "red" : "green"}`}
-                        >
-                          {p.exceeded.length ? "超過" : "正常"}
-                          {reliable ? "" : "（最終判定）"}
-                        </span>
-                      )}
-                      <span className="secondary">{stamp(p.collectedAt)}</span>
-                    </td>
-                    {limits.map((metric) => (
-                      <td key={metric.key}>
-                        <Quota
-                          usage={p.usage?.[metric.key]}
-                          limit={p.limit[metric.key]}
-                          unit={metric.unit}
-                        />
-                      </td>
-                    ))}
-                    <td>
-                      {p.breachSince ? (
-                        <>
-                          <span>
-                            {deliveryLabels[p.notificationStatus] ?? "—"}
-                          </span>
-                          <span className="secondary">
-                            継続通知 {stamp(p.nextReminder)}
-                          </span>
-                          {p.nextAttempt && (
-                            <span className="secondary">
-                              {p.notificationStatus === "retry"
-                                ? "再試行"
-                                : "初回"}{" "}
-                              {stamp(p.nextAttempt)}
-                            </span>
-                          )}
-                          {(!settings.enabled ||
-                            !reliable ||
-                            !p.present ||
-                            settings.webhookError ||
-                            !settings.webhookConfigured) && (
-                            <span className="secondary">配信保留中</span>
-                          )}
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        aria-label={p.id + " を編集"}
-                        onClick={() => openEditor(p)}
-                      >
-                        編集
-                      </button>
-                    </td>
-                  </tr>
+      {pools.length === 0 ? (
+        <p className="empty">登録済みの個人 Pool はありません。</p>
+      ) : (
+        <div className="table-wrap" role="region" aria-label="個人 Pool 一覧" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Pool / 所有者</th>
+                <th scope="col">状態</th>
+                {limits.map(({ key, label, unit }) => (
+                  <th key={key} scope="col">{label} ({unit})</th>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pools.map((p) => (
+                <tr key={p.id}>
+                  <th scope="row" className="id-cell">
+                    {p.id}
+                    <span className="secondary">{p.proxmoxUser}</span>
+                  </th>
+                  <td>
+                    {!p.present ? (
+                      <span className="badge amber">
+                        {p.collectedAt ? "Pool を確認できません" : "初回収集待ち"}
+                      </span>
+                    ) : p.usage === null ? (
+                      <span className="badge amber">計測待ち</span>
+                    ) : (
+                      <span className={`badge ${p.exceeded.length ? "red" : "green"}`}>
+                        {p.exceeded.length ? "超過" : "正常"}
+                        {reliable ? "" : "（最終判定）"}
+                      </span>
+                    )}
+                    {p.collectedAt && p.collectedAt !== collection.lastSuccess && (
+                      <span className="secondary">集計 {stamp(p.collectedAt)}</span>
+                    )}
+                    {p.breachSince && (
+                      <details className="row-details">
+                        <summary>{deliveryLabels[p.notificationStatus] ?? "通知予定"}</summary>
+                        {p.nextReminder && (
+                          <span className="secondary">継続通知 {stamp(p.nextReminder)}</span>
+                        )}
+                        {p.nextAttempt && (
+                          <span className="secondary">
+                            {p.notificationStatus === "retry" ? "再試行" : "初回"}{" "}
+                            {stamp(p.nextAttempt)}
+                          </span>
+                        )}
+                        {(!settings.enabled || !reliable || !p.present ||
+                          settings.webhookError || !settings.webhookConfigured) && (
+                          <span className="secondary">配信保留中</span>
+                        )}
+                      </details>
+                    )}
+                  </td>
+                  {limits.map(({ key }) => {
+                    const usage = p.usage?.[key];
+                    const over = p.exceeded.some((metric) => metric.resource === key);
+                    return (
+                      <td key={key} className={over ? "quota quota-over" : "quota"}>
+                        <strong>{usage === undefined ? "—" : number.format(usage)}</strong>{" "}
+                        <span>/ {number.format(p.limit[key])}</span>
+                      </td>
+                    );
+                  })}
+                  <td>
+                    <button
+                      type="button"
+                      aria-label={p.id + " を編集"}
+                      onClick={() => openEditor(p)}
+                    >
+                      編集
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }
@@ -316,12 +242,10 @@ function PoolEditor({
   }
 
   return (
-    <section className="panel editor" aria-labelledby="pool-editor-title">
-      <div className="panel-heading">
-        <h2 id="pool-editor-title">
-          {pool ? `${pool.id} の設定` : "個人 Pool を登録"}
-        </h2>
-      </div>
+    <section className="editor" aria-labelledby="pool-editor-title">
+      <h2 id="pool-editor-title">
+        {pool ? `${pool.id} の設定` : "個人 Pool を登録"}
+      </h2>
       <form onSubmit={save}>
         <fieldset disabled={busy}>
           <div className="form-grid">

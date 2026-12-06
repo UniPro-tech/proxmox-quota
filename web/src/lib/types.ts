@@ -55,18 +55,6 @@ export type DashboardData = {
   }
 }
 
-export type VM = {
-  id: number
-  uid?: string
-  name: string
-  node: string
-  poolId: string
-  status: string
-  template: boolean
-  cpu: number
-  memoryMiB: number
-}
-
 export type DeliveryAttempt = {
   id: number
   deliveryId: number

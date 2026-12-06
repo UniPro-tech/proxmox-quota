@@ -183,16 +183,35 @@ func (s *Store) SaveSettings(ctx context.Context, actor domain.Actor, enabled bo
 		return domain.ErrWebhookUnavailable
 	}
 	err := transaction(ctx, s.Pool, stateLock, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE quota_settings SET enabled=$1,reminder_hours=$2`, enabled, hours); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE quota_episodes SET next_reminder_at=last_terminal_at+make_interval(hours=>$1)
-			WHERE closed_at IS NULL AND last_terminal_at IS NOT NULL`, hours); err != nil {
+		if err := updateDiscordSettings(ctx, tx, &enabled, hours); err != nil {
 			return err
 		}
 		return audit(ctx, tx, actor, "update_discord_settings", "discord")
 	})
 	return databaseError(err)
+}
+
+func (s *Store) ApplyDiscordSettings(ctx context.Context, enabled *bool, hours int) error {
+	if enabled == nil && hours == 0 {
+		return nil
+	}
+	return transaction(ctx, s.Pool, stateLock, func(tx pgx.Tx) error {
+		return updateDiscordSettings(ctx, tx, enabled, hours)
+	})
+}
+
+func updateDiscordSettings(ctx context.Context, tx pgx.Tx, enabled *bool, hours int) error {
+	if _, err := tx.Exec(ctx, `UPDATE quota_settings SET enabled=COALESCE($1,enabled),
+		reminder_hours=COALESCE(NULLIF($2,0),reminder_hours)`, enabled, hours); err != nil {
+		return err
+	}
+	if hours == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE quota_episodes SET next_reminder_at=last_terminal_at+make_interval(hours=>$1)
+		WHERE closed_at IS NULL AND last_terminal_at IS NOT NULL
+		AND next_reminder_at IS DISTINCT FROM last_terminal_at+make_interval(hours=>$1)`, hours)
+	return err
 }
 
 const PageSize = 50

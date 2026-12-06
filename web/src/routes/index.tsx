@@ -52,9 +52,7 @@ function Login({ configured, authError, unavailable }: { configured: boolean; au
   return (
     <main className="login-page">
       <article className="login-card">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">PQ</span> Proxmox Quota</div>
-        <h1>リソース監視</h1>
-        <p>個人 Pool の割当量と上限を確認できます。</p>
+        <h1>Proxmox Quota</h1>
         {!configured && <p className="notice" role="status">UniQUE OIDC の接続情報を設定するとログインできます。</p>}
         {unavailable && <p className="notice error" role="alert">認証データベースに接続できません。</p>}
         {(error || authError) && <p className="notice error" role="alert">

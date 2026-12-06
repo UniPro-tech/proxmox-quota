@@ -320,3 +320,28 @@ func TestAdminUpdatesAuditTheAuthenticatedActor(t *testing.T) {
 		t.Fatalf("unexpected audit or settings: %s / %d", identity, hours)
 	}
 }
+
+func TestDiscordDeploymentSettingsPreserveUnsetValues(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := t.Context()
+	must(t, s.SaveSettings(ctx, settingsActor("previous-settings"), true, 36))
+	must(t, s.ApplyDiscordSettings(ctx, nil, 0))
+	settings, err := s.settings(ctx, s.Pool)
+	must(t, err)
+	if !settings.Enabled || settings.ReminderHours != 36 {
+		t.Fatalf("saved settings were reset: %+v", settings)
+	}
+	disabled := false
+	must(t, s.ApplyDiscordSettings(ctx, &disabled, 0))
+	settings, err = s.settings(ctx, s.Pool)
+	must(t, err)
+	if settings.Enabled || settings.ReminderHours != 36 {
+		t.Fatalf("enablement override affected the interval: %+v", settings)
+	}
+	must(t, s.ApplyDiscordSettings(ctx, nil, 72))
+	settings, err = s.settings(ctx, s.Pool)
+	must(t, err)
+	if settings.Enabled || settings.ReminderHours != 72 {
+		t.Fatalf("interval override affected enablement: %+v", settings)
+	}
+}

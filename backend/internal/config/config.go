@@ -19,16 +19,18 @@ import (
 )
 
 type Config struct {
-	DatabaseURL     string
-	Listen          string
-	InternalKey     string
-	OIDCIssuer      string
-	CollectInterval time.Duration
-	CollectTimeout  time.Duration
-	StaleAfter      time.Duration
-	Proxmox         *proxmox.Client
-	PoolProvisioner *proxmox.PoolProvisioner
-	Webhook         *discord.Webhook
+	DatabaseURL          string
+	Listen               string
+	InternalKey          string
+	OIDCIssuer           string
+	CollectInterval      time.Duration
+	CollectTimeout       time.Duration
+	StaleAfter           time.Duration
+	Proxmox              *proxmox.Client
+	PoolProvisioner      *proxmox.PoolProvisioner
+	Webhook              *discord.Webhook
+	DiscordEnabled       *bool
+	DiscordReminderHours int
 }
 
 func Load() (Config, error) {
@@ -91,6 +93,20 @@ func Load() (Config, error) {
 		}
 	}
 
+	if value := strings.TrimSpace(os.Getenv("DISCORD_ENABLED")); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return cfg, errors.New("DISCORD_ENABLED must be true or false")
+		}
+		cfg.DiscordEnabled = &enabled
+	}
+	if value := strings.TrimSpace(os.Getenv("DISCORD_REMINDER_HOURS")); value != "" {
+		hours, err := strconv.Atoi(value)
+		if err != nil || hours < 1 || hours > 8760 {
+			return cfg, errors.New("DISCORD_REMINDER_HOURS must be an integer between 1 and 8760")
+		}
+		cfg.DiscordReminderHours = hours
+	}
 	if address := os.Getenv("DISCORD_WEBHOOK_URL"); address != "" {
 		webhookHTTP, err := client("")
 		if err != nil {

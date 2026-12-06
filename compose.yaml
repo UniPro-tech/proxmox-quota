@@ -35,6 +35,8 @@ services:
       COLLECT_PARALLELISM: ${COLLECT_PARALLELISM:-8}
       STALE_AFTER: ${STALE_AFTER:-45m}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      DISCORD_ENABLED: ${DISCORD_ENABLED:-}
+      DISCORD_REMINDER_HOURS: ${DISCORD_REMINDER_HOURS:-}
     depends_on:
       postgres:
         condition: service_healthy

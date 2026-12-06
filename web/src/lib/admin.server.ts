@@ -6,10 +6,8 @@ import { config } from './config.server'
 const methods: Record<string, string[]> = {
   dashboard: ['GET'],
   collection: ['GET', 'POST'],
-  vms: ['GET'],
   notifications: ['GET'],
   pools: ['POST', 'PUT', 'DELETE'],
-  settings: ['PUT'],
 }
 const responseHeaders = { 'Cache-Control': 'no-store' }
 
