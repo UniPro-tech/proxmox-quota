@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: quota-api
+spec:
+  type: ClusterIP
+  selector:
+    app: quota-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quota-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: quota-api
+  template:
+    metadata:
+      labels:
+        app: quota-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: proxmox-quota-api:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: quota-api-env
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: ca
+              mountPath: /run/quota/ca
+              readOnly: true
+      volumes:
+        - name: ca
+          configMap:
+            name: quota-api-ca
+            optional: true

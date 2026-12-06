@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: quota-web
+  namespace: proxmox-quota
+spec:
+  ingressClassName: replace-with-ingress-class
+  tls:
+    - hosts:
+        - quota.example.invalid
+      secretName: replace-with-tls-secret
+  rules:
+    - host: quota.example.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: quota-web
+                port:
+                  name: http
