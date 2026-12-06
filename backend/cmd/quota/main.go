@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -42,6 +43,9 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+	if err := waitForDatabase(ctx, db); err != nil {
+		return err
+	}
 	migrateCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	err = store.Migrate(migrateCtx, db)
 	cancel()
@@ -93,4 +97,23 @@ func run() error {
 		return nil
 	}
 	return err
+}
+
+func waitForDatabase(ctx context.Context, db *pgxpool.Pool) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	retry := time.NewTicker(time.Second)
+	defer retry.Stop()
+	for {
+		err := db.Ping(ctx)
+		var networkError net.Error
+		if err == nil || !errors.As(err, &networkError) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-retry.C:
+		}
+	}
 }

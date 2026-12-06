@@ -17,7 +17,7 @@ Web は React 19.3、TypeScript 5.9、Vite 8.4、TanStack Start 1.170、Better A
 1. `cp .env.example .env` を実行し、`POSTGRES_PASSWORD`、`BETTER_AUTH_SECRET`、`INTERNAL_API_KEY` に個別の値を設定します。各値は `openssl rand -hex 32` で生成できます。Compose は DB パスワードを接続 URL に埋め込むため、16 進文字列を使います。
 2. `docker compose up --build --wait` を実行します。
 3. [http://localhost:3000](http://localhost:3000) を開きます。Web のみループバックに公開されます。OIDC 設定が空の場合はログイン画面に未設定と表示されます。
-4. 下記の接続設定を追加後に `docker compose up -d` で反映します。正常収集後、「個人 Pool を登録」で既存 Pool、所有者の `user@realm` と上限を入力します。Discord を使う場合は `.env` に Webhook URL と `DISCORD_ENABLED=true` を設定します。
+4. 下記の接続設定を追加後に `docker compose up -d --wait` で反映します。正常収集後、「個人 Pool を登録」で既存 Pool、所有者の `user@realm` と上限を入力できます。Discord を使う場合は `.env` に Webhook URL を設定します。
 
 `docker compose logs -f quota-api web` で起動・収集状況を確認できます。Proxmox の CA を追加する場合はローカルの Compose オーバーライドで `quota-api` に PEM を読み取り専用でマウントし、`PROXMOX_CA_FILE` にコンテナ内のパスを設定します。ポートを変更する場合は `WEB_PORT` と `WEB_PUBLIC_ORIGIN` を合わせます。
 
@@ -53,18 +53,20 @@ VM を操作するユーザーの ACL は運用側で設定します。作成先
 
 #### 個人 Pool の自動登録
 
+Proxmox に接続し、`PROXMOX_POOL_PROVISION_REALM` を指定すると自動登録が有効になります。設定例では `pve` のユーザーを `personal` 配下に登録し、初期上限を 4 vCPU、8192 MiB、10 台にしています。監視のみで使う場合は Realm と作成専用トークンの設定を空欄にします。
+
 有効化後の最初の正常収集で、指定した Realm の有効な既存アカウントを取り込み、以後の正常収集で新しいアカウントを検出します。`root@pam`、監視用・自動作成用トークンの所有者、除外指定したアカウントを対象外にします。個人 Pool を作成し、その Pool のパスに本人のロールを伝播付きで付与してから監視登録します。既に監視登録されている所有者はその登録を使います。
 
 | 設定                             | 内容                                                          |
 | -------------------------------- | ------------------------------------------------------------- |
-| `PROXMOX_POOL_PROVISION_TOKEN`   | 作成・ACL 付与用の API トークン。空欄の場合は自動登録を無効化 |
 | `PROXMOX_POOL_PROVISION_REALM`   | 取り込む Realm の ID                                          |
 | `PROXMOX_POOL_PROVISION_PARENT`  | 親 Pool の ID。既定値は `personal`。親 Pool が無ければ作成    |
 | `PROXMOX_POOL_PROVISION_ROLES`   | 所有者に付ける既存の Proxmox ロール名。複数はカンマ区切り     |
 | `PROXMOX_POOL_PROVISION_LIMITS`  | 自動登録時の上限。CPU、メモリ MiB、VM 台数の順にカンマ区切り  |
+| `PROXMOX_POOL_PROVISION_TOKEN`   | 作成・ACL 付与用のトークンを分ける場合に指定。省略時は `PROXMOX_TOKEN` を兼用 |
 | `PROXMOX_POOL_PROVISION_EXCLUDE` | 追加で除外する `user@realm`。複数はカンマ区切り               |
 
-作成用トークンとその所有者に、親 Pool の `/pool/personal` などのパスで `Pool.Allocate` と `Permissions.Modify` が伝播するロールを付けます。参照用トークンには通常の監査権限が必要です。本人が本家 UI で Pool を選択するには `Pool.Audit` も必要です。本人のロールには、許可したい VM 操作と Pool の参照に応じて `PVEVMAdmin,PVEPoolUser` などを指定できます。ストレージやネットワークの ACL は利用する対象に付けます。 [Proxmox の権限管理](https://pve.proxmox.com/pve-docs/chapter-pveum.html#pveum_permission_management)
+自動作成と ACL 付与に使うトークンとその所有者に、親 Pool の `/pool/personal` などのパスで `Pool.Allocate` と `Permissions.Modify` が伝播するロールを付けます。トークンを兼用する場合は、同じ `PROXMOX_TOKEN` に監視の権限も付けます。本人が本家 UI で Pool を選択するには `Pool.Audit` も必要です。本人のロールには、許可したい VM 操作と Pool の参照に応じて `PVEVMAdmin,PVEPoolUser` などを指定できます。ストレージやネットワークの ACL は利用する対象に付けます。 [Proxmox の権限管理](https://pve.proxmox.com/pve-docs/chapter-pveum.html#pveum_permission_management)
 
 構成を保存し、Compose では `docker compose up -d --wait quota-api` で反映します。管理画面の「個人 Pool」の「自動登録」で、最終試行、未完了件数、直近のエラーを確認できます。新しい Pool は次の収集で割当量が表示されます。
 
@@ -98,7 +100,7 @@ Better Auth が Authorization Code、PKCE、state、nonce、Discovery の JWKS �
 
 ### Discord
 
-`DISCORD_WEBHOOK_URL` に共通チャンネルの Webhook URL を設定します。`DISCORD_ENABLED` で配信の有効化、`DISCORD_REMINDER_HOURS` で継続通知の間隔を指定します。どちらも空欄なら DB に保存済みの値を使います。新規 DB の初期設定は無効、間隔は 72 時間です。Compose では `docker compose up -d --wait quota-api` で設定を反映します。Kubernetes では Go 用 Secret を更新して Go Pod を再起動します。
+`DISCORD_WEBHOOK_URL` に共通チャンネルの Webhook URL を設定すると配信が有効になります。`DISCORD_REMINDER_HOURS` で継続通知の間隔を指定し、空欄なら DB に保存済みの値を使います。新規 DB の間隔は 72 時間です。URL を保持したまま配信を止める場合は `DISCORD_ENABLED=false` を追加します。Compose では `docker compose up -d --wait quota-api` で設定を反映します。Kubernetes では Go 用 Secret を更新して Go Pod を再起動します。
 
 通知の本文に所有者の Proxmox ユーザー名（`user@realm`）、Pool、集計時刻を記載します。初回と継続通知には超過項目の割当量と上限も載せます。`allowed_mentions` の `parse` は空配列にして、メンションを抑止します。 [Discord Execute Webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook) · [Allowed Mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
 
@@ -123,19 +125,39 @@ Better Auth が Authorization Code、PKCE、state、nonce、Discovery の JWKS �
 
 `deploy/kubernetes` は Web と Go の Deployment、各 Service、PostgreSQL StatefulSet と PVC、Go と DB の受信通信を制限する NetworkPolicy を含みます。Go と DB は内部 Service です。Web は Ingress/Gateway で公開でき、Ingress の設定例は [ingress.example.yaml](deploy/kubernetes/ingress.example.yaml) にあります。
 
-1. `backend` と `web` の Dockerfile でイメージを作り、利用するレジストリに登録します。Kustomize オーバーレイの `images` で `proxmox-quota-api:local` と `proxmox-quota-web:local` を実イメージに置き換えます。
-2. `kubectl apply -f deploy/kubernetes/namespace.yaml` を実行します。`deploy/kubernetes/*.env.example` を Git 管理外の `deploy/kubernetes/secrets/` にコピーし、実値を設定します。Go と Web の接続先は同じ PostgreSQL DB、同じ署名鍵、同じ issuer にそろえます。
-3. 次の Secret を作ります。
+1. `backend` と `web` の Dockerfile でイメージを作り、クラスタから取得できるレジストリに登録します。
+2. `kubectl apply -f deploy/kubernetes/namespace.yaml` を実行します。`deploy/kubernetes/*.env.example` を Git 管理外の `deploy/kubernetes/secrets/` にコピーし、`.example` を外した名前で実値を設定します。Proxmox、UniQUE、Discord の設定名と自動登録の初期値は `.env.example` と共通です。`api.env` の `DATABASE_URL` と `web.env` の `AUTH_DATABASE_URL` に `postgres.env` と同じ DB パスワードを反映します。Go と Web では `INTERNAL_API_KEY` と `UNIQUE_OIDC_ISSUER` をそろえ、`WEB_PUBLIC_ORIGIN` には公開する HTTPS オリジンを指定します。
+3. 各ファイルを `KEY=value` 形式で保存し、Secret を作成または更新します。 [kubectl create secret generic](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_secret_generic/)
 
    ```bash
-   kubectl -n proxmox-quota create secret generic quota-postgres-env --from-env-file=deploy/kubernetes/secrets/postgres.env
-   kubectl -n proxmox-quota create secret generic quota-api-env --from-env-file=deploy/kubernetes/secrets/api.env
-   kubectl -n proxmox-quota create secret generic quota-web-env --from-env-file=deploy/kubernetes/secrets/web.env
+   for service in postgres api web; do
+     kubectl -n proxmox-quota create secret generic "quota-${service}-env" \
+       --from-env-file="deploy/kubernetes/secrets/${service}.env" --dry-run=client -o yaml \
+       | kubectl -n proxmox-quota apply -f -
+   done
    ```
 
-4. PostgreSQL の永続ボリュームにはクラスタの既定 StorageClass を使います。必要に応じて StatefulSet の `volumeClaimTemplates` に `storageClassName` を設定し、容量と PVC/PV の保持方針を確認します。CA を追加する場合は ConfigMap `quota-api-ca` に PEM を登録し、`/run/quota/ca/<ファイル名>` を CA の環境変数に設定します。
-5. イメージの置き換えなどを反映したオーバーレイを `kubectl apply -k <overlay>` で適用します。`kubectl -n proxmox-quota get pods,pvc,svc` で確認します。Ingress/Gateway に公開ホストと TLS を設定し、`quota-web:3000` に転送します。
+4. PostgreSQL の永続ボリュームにはクラスタの既定 StorageClass を使います。必要に応じて StatefulSet の `volumeClaimTemplates` に `storageClassName` を設定し、容量と PVC/PV の保持方針を確認します。CA を追加する場合は ConfigMap `quota-api-ca` に PEM を登録し、`api.env` に `PROXMOX_CA_FILE=/run/quota/ca/<ファイル名>` を追加します。
+5. `deploy/overlay/kustomization.yaml` に次の設定を書き、`newName` と `newTag` を登録済みのイメージに合わせます。 [Kustomize でイメージを指定する方法](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/#customizing)
+
+   ```yaml
+   apiVersion: kustomize.config.k8s.io/v1beta1
+   kind: Kustomization
+   resources:
+     - ../kubernetes
+   images:
+     - name: proxmox-quota-api
+       newName: registry.example.invalid/proxmox-quota-api
+       newTag: v1
+     - name: proxmox-quota-web
+       newName: registry.example.invalid/proxmox-quota-web
+       newTag: v1
+   ```
+
+   `kubectl apply -k deploy/overlay` で適用し、`kubectl -n proxmox-quota get pods,pvc,svc` で確認します。Go は起動時の一時的な DB 接続エラーを最長 30 秒間再試行します。Ingress/Gateway に公開ホストと TLS を設定し、`quota-web:3000` に転送します。
 6. NetworkPolicy 対応の CNI で、Go Service には Web Pod、DB には Web/Go Pod が到達できることを確認します。配置例では内部通信にクラスタネットワークを使用します。内部通信の暗号化が必要な環境ではサービスメッシュ等で mTLS を設定し、PostgreSQL の TLS 設定に対応する DSN を使います。
+
+`api.env` や `web.env` の変更時は Secret を更新し、`kubectl -n proxmox-quota rollout restart deployment/quota-api deployment/quota-web` で Pod に反映します。
 
 PostgreSQL は 1 Pod です。Pod の再作成後も PVC を使用します。DB 自体の高可用性が必要な場合は、採用する PostgreSQL 運用方式で単一の書き込み先と復旧手順を決めてください。既存ボリューム作成後の `POSTGRES_PASSWORD` 更新は PostgreSQL のロール側でも行います。DB 権限を分ける場合は、マイグレーション実行後に Web 用 DB ロールへ `user`、`session`、`account`、`verification` の読み書き権限を付与し、`AUTH_DATABASE_URL` にそのロールを設定します。 [Kubernetes StatefulSet](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/) · [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) · [PostgreSQL 18 コンテナのデータディレクトリ](https://hub.docker.com/_/postgres)
 
@@ -158,11 +180,9 @@ kubectl -n proxmox-quota exec quota-postgres-0 -- \
   createdb -U quota -T template0 quota_restored
 kubectl -n proxmox-quota exec -i quota-postgres-0 -- \
   pg_restore -U quota --dbname=quota_restored --single-transaction --exit-on-error --no-owner --no-acl < quota.dump
-kubectl -n proxmox-quota exec quota-postgres-0 -- \
-  psql -U quota -d quota_restored -v ON_ERROR_STOP=1 -c 'UPDATE quota_settings SET enabled=false;'
 ```
 
-件数と履歴を確認し、Go の `DATABASE_URL` と Web の `AUTH_DATABASE_URL` を復元先に向けて Secret を更新します。稼働時のレプリカ数に戻し、収集が正常になってから配信先・履歴・現在の超過状態を確認して通知を再開します。セッションを一括で失効させたい場合は、再開前に復元先の `session` テーブルをクリアします。 [PostgreSQL 18 pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html) · [PostgreSQL 18 pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html)
+件数と履歴を確認し、Go の `DATABASE_URL` と Web の `AUTH_DATABASE_URL` を復元先に向けます。`api.env` に `DISCORD_ENABLED=false` を追加してから Secret を更新し、稼働時のレプリカ数に戻します。収集が正常になってから配信先・履歴・現在の超過状態を確認し、`DISCORD_ENABLED=false` を外して Go の Secret を更新し Pod を再起動すると配信が再開します。セッションを一括で失効させたい場合は、再開前に復元先の `session` テーブルをクリアします。 [PostgreSQL 18 pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html) · [PostgreSQL 18 pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html)
 
 ## テスト
 

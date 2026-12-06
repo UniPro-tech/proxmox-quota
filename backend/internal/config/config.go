@@ -72,7 +72,12 @@ func Load() (Config, error) {
 		return cfg, err
 	}
 	cfg.Proxmox = &proxmox.Client{BaseURL: base, Token: token, Parallel: parallel, HTTP: pveHTTP}
-	if writerToken := os.Getenv("PROXMOX_POOL_PROVISION_TOKEN"); writerToken != "" {
+	provisionRealm := strings.TrimSpace(os.Getenv("PROXMOX_POOL_PROVISION_REALM"))
+	writerToken := os.Getenv("PROXMOX_POOL_PROVISION_TOKEN")
+	if writerToken == "" && provisionRealm != "" {
+		writerToken = token
+	}
+	if writerToken != "" {
 		if base == "" {
 			return cfg, errors.New("configure Proxmox collection before enabling automatic pool provisioning")
 		}
@@ -82,7 +87,7 @@ func Load() (Config, error) {
 		}
 		cfg.PoolProvisioner = &proxmox.PoolProvisioner{
 			Writer:  &proxmox.Client{BaseURL: base, Token: writerToken, HTTP: pveHTTP},
-			Realm:   strings.TrimSpace(os.Getenv("PROXMOX_POOL_PROVISION_REALM")),
+			Realm:   provisionRealm,
 			Parent:  env("PROXMOX_POOL_PROVISION_PARENT", "personal"),
 			Roles:   splitList(os.Getenv("PROXMOX_POOL_PROVISION_ROLES")),
 			Limits:  limits,
@@ -115,6 +120,10 @@ func Load() (Config, error) {
 		cfg.Webhook, err = discord.New(address, webhookHTTP, allowHTTP)
 		if err != nil {
 			return cfg, err
+		}
+		if cfg.DiscordEnabled == nil {
+			enabled := true
+			cfg.DiscordEnabled = &enabled
 		}
 	}
 	return cfg, nil

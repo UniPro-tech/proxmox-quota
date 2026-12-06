@@ -110,8 +110,8 @@ for (const roleSource of ["id_token", "userinfo"]) {
         COLLECT_TIMEOUT: "3s",
         STALE_AFTER: "20m",
         DISCORD_WEBHOOK_URL: fake.origin + "/api/webhooks/999/fixture",
-        DISCORD_ENABLED: "true",
-        DISCORD_REMINDER_HOURS: "72",
+        DISCORD_ENABLED: "",
+        DISCORD_REMINDER_HOURS: "",
       });
       t.after(api.close);
       const web = start(t, process.execPath, [".output/server/index.mjs"], {
