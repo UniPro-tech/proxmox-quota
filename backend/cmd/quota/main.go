@@ -63,6 +63,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	stopStartHook, err := startHookListener(repo)
+	if err != nil {
+		return err
+	}
+	defer stopStartHook()
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           (&api.Server{Store: repo, Key: []byte(cfg.InternalKey), Issuer: cfg.OIDCIssuer}).Handler(),
